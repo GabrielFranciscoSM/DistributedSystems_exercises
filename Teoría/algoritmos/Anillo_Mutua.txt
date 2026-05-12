@@ -1,0 +1,21 @@
+// Exclusión mutua - anillo con token
+
+anillo::[p:1...n]
+quiere_sc = false
+
+do
+
+    [] recive peticionCliente ->
+        quiere_sc = true
+    
+    [] recive token() ->
+        si quiere_sc
+            send hazCosas(cliente)
+        else
+            send token(j+1)
+
+    [] recive respuestaCliente ->
+        quiere_sc = false
+        sned token(j+1)
+ 
+od

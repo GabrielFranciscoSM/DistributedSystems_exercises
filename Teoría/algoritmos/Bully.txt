@@ -1,0 +1,45 @@
+// Bully - eleccion por id maximo
+
+procesos::[p:1...n]
+id = mi_id
+coordinador = null
+estado = "seguidor"
+respuestas = 0
+
+do
+
+  [ estado == "seguidor" recive iniciar_eleccion() ->
+      estado = "candidato"
+      respuestas = 0
+      send election(id) a todos los procesos con p.id > id
+    ]
+
+  [ estado == "candidato" recive answer(from_j) ->
+      respuestas = respuestas + 1
+    ]
+
+  [ estado == "candidato" y respuestas > 0 recive timeout_eleccion() ->
+      respuestas = 0
+    ]
+
+  [ estado == "candidato" y respuestas == 0 recive timeout_eleccion() ->
+      coordinador = id
+      estado = "coordinador"
+      enviar coordinator(id) a todos
+    ]
+
+  [ recive coordinator(k) ->
+      coordinador = k
+      estado = "seguidor"
+    ]
+
+  [ recive election(j) ->
+      send answer() a j
+      if id > j then
+        estado = "candidato"
+        respuestas = 0
+        send election(id) a todos los procesos con p.id > id
+      fi
+    ]
+
+od

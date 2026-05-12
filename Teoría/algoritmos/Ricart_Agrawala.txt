@@ -1,0 +1,40 @@
+// Exclusión mutua - Ricart y Agrawala
+
+procesos::[p:1...n]
+clock = 0
+estado = "libre"
+faltan = 0
+diferidos = []
+
+do
+
+  [ estado == "libre" recive pedir_seccion() ->
+      clock = clock + 1
+      estado = "esperando"
+      faltan = n - 1
+      wait request(clock, id) a todos menos yo
+      estado = "en_sc"
+    ]
+
+  [ recive request(ts_j, j) ->
+      if estado == "en_sc" or (estado == "esperando" and (clock, id) < (ts_j, j)) then
+        diferidos.append(j)
+      else
+        enviar reply() a j
+      fi
+      clock = max(clock, ts_j) + 1
+    ]
+
+  [ estado == "esperando" recive reply() ->
+      faltan = faltan - 1
+    ]
+
+  [ estado == "en_sc" recive liberar_seccion() ->
+      estado = "libre"
+      for j in diferidos do
+        enviar reply() a j
+      od
+      diferidos = []
+    ]
+
+od

@@ -1,0 +1,50 @@
+#!/bin/sh -e
+# Macro de compilacion y ejecucion para el ejercicio base de RMI.
+# Uso opcional: sh macro --sin-menu
+
+CODEBASE="file:$(pwd)/"
+
+pkill -f RegistryLauncher || true
+pkill -f rmiregistry || true
+pkill -f ServidorReplica || true
+
+echo
+echo "Lanzando el ligador de RMI ..."
+rmiregistry &
+
+echo
+echo "Compilando con javac ..."
+javac *.java
+
+sleep 2
+echo
+echo "Lanzando la replica A"
+java -cp . -Djava.security.manager=allow -Djava.rmi.server.useCodebaseOnly=false -Djava.rmi.server.codebase="$CODEBASE" -Djava.rmi.server.hostname=localhost -Djava.security.policy=server.policy ServidorReplica ReplicaA ReplicaA ReplicaB localhost 1099 &
+
+sleep 2
+echo
+echo "Lanzando la replica B"
+java -cp . -Djava.security.manager=allow -Djava.rmi.server.useCodebaseOnly=false -Djava.rmi.server.codebase="$CODEBASE" -Djava.rmi.server.hostname=localhost -Djava.security.policy=server.policy ServidorReplica ReplicaB ReplicaB ReplicaA localhost 1099 &
+
+sleep 4
+echo
+echo "Ejecutando cliente demo 1"
+java -cp . -Djava.security.manager=allow -Djava.rmi.server.useCodebaseOnly=false -Djava.security.policy=server.policy ClienteDonaciones demo localhost ReplicaA entidad1 FundacionAzul 100
+
+echo
+echo "Ejecutando cliente demo 2"
+java -cp . -Djava.security.manager=allow -Djava.rmi.server.useCodebaseOnly=false -Djava.security.policy=server.policy ClienteDonaciones demo localhost ReplicaB entidad2 AsociacionVerde 50
+
+echo
+echo "Intentando registro duplicado"
+java -cp . -Djava.security.manager=allow -Djava.rmi.server.useCodebaseOnly=false -Djava.security.policy=server.policy ClienteDonaciones alta localhost ReplicaB entidad1 FundacionAzul
+
+if [ "${1:-}" = "--sin-menu" ]; then
+	echo
+	echo "Ejecucion finalizada sin menu interactivo (--sin-menu)."
+	exit 0
+fi
+
+echo
+echo "Lanzando cliente en modo interactivo"
+java -cp . -Djava.security.manager=allow -Djava.rmi.server.useCodebaseOnly=false -Djava.security.policy=server.policy ClienteDonaciones

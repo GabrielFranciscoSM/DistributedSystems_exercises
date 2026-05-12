@@ -1,0 +1,54 @@
+# --- Secrets ---
+.env
+
+# --- Compiled binaries / object files ---
+*.o
+*.class
+*.exe
+*.out
+*.so
+*.dylib
+
+# --- Executables ---
+Prácticas/p2/*/calculadora_server
+Prácticas/p2/*/calculadora_client
+Prácticas/p2/*/calculadora_backend_server
+Prácticas/p2/*/calculadora_backend_client
+
+# --- Node.js ---
+node_modules/
+Prácticas/p4/node_modules/
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+Prácticas/p2.2/.venv/
+
+# --- Rust ---
+target/
+Prácticas/p2.2/backend_server/target/
+
+# --- LaTeX build artifacts ---
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.toc
+*.synctex.gz
+
+# --- Generated / Thrift auto-generated code ---
+Prácticas/p2.2/gen-py/
+
+# --- PDFs and ZIPs ---
+*.pdf
+*.zip
+
+# --- OS files ---
+.DS_Store
+Thumbs.db
+
+# --- IDE ---
+.vscode/
+.idea/

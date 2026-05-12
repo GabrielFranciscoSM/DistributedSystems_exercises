@@ -1,0 +1,49 @@
+// Exclusión mutua - Maekawa
+
+nodos::[p:1...n]
+voto_actual = null
+cola = []
+estado = "libre"
+votos_recibidos = 0
+
+do
+
+  [ estado == "libre" recive pedir_seccion() ->
+      estado = "solicitando"
+      votos_recibidos = 0
+      wait enviar request(id, clock) a quorum(id)
+      estado = "en_sc"
+    ]
+
+  [ estado == "solicitando" recive vote(from_k) ->
+      votos_recibidos = votos_recibidos + 1
+    ]
+
+  [ recive request(j, ts) ->
+      if voto_actual == null then
+        voto_actual = j
+        enviar vote() a j
+      else
+        cola.append((j, ts))
+        enviar failed() a j
+      fi
+    ]
+
+  [ recive release(j) ->
+      if voto_actual == j then
+        voto_actual = null
+        if cola not empty then
+          next = extraer_prioridad(cola)
+          cola.remove(next)
+          voto_actual = next.id
+          enviar vote() a next.id
+        fi
+      fi
+    ]
+
+  [ estado == "en_sc" recive liberar_seccion() ->
+      estado = "libre"
+      enviar release(id) a quorum(id)
+    ]
+
+od

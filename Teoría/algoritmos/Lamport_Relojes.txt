@@ -1,0 +1,22 @@
+// Relojes logicos de Lamport
+
+procesos::[p:1...n]
+clock = 0
+
+do
+
+  [ hay_evento("evento_local") recive evento_local() ->
+      clock = clock + 1
+    ]
+
+  [ hay_evento("enviar") recive enviar_mensaje(m, dest) ->
+      clock = clock + 1
+      enviar (m, clock) a dest
+    ]
+
+  [ hay_mensaje("mensaje") recive recibir_mensaje(m, ts) ->
+      clock = max(clock, ts) + 1
+      procesar m
+    ]
+
+od

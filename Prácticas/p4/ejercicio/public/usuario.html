@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Panel Usuario - Domótica</title>
+  <link rel="stylesheet" href="/css/usuario.css">
+</head>
+<body>
+  <div class="shell">
+    <h2>Panel de Usuario</h2>
+    <p class="subtitle">Vista central del sistema domótico con indicadores gráficos para sensores, actuadores y un histórico separado para eventos y avisos.</p>
+
+    <section class="hero">
+      <article class="card">
+        <h4>Estado global</h4>
+        <div class="metric"><span id="estadoGlobal">NORMAL</span></div>
+        <div class="kpi-row">
+          <span class="status-chip"><span class="dot" id="globalDot"></span><span id="estadoMotivo">Sistema estable</span></span>
+        </div>
+      </article>
+      <article class="card">
+        <h4>Alertas activas</h4>
+        <div class="metric"><span id="alertCount">0</span><small>mensajes</small></div>
+        <div class="muted">Alarmas y notificaciones se agrupan en el panel inferior.</div>
+      </article>
+      <article class="card">
+        <h4>Restricciones</h4>
+        <div class="metric"><span id="restricciones">Ninguna</span></div>
+        <div class="muted">Bloqueos temporales y pausas automáticas si hay conflicto o lluvia.</div>
+      </article>
+    </section>
+
+    <p class="rango">Rangos aproximados: luminosidad baja &lt; 300, normal 300-700, alta &gt; 700. Temperatura baja &lt; 18, normal 18-27, alta &gt; 27. Humedad exterior alta &gt; 80. Calidad del aire baja &lt; 400.</p>
+
+    <section class="panel">
+      <div class="device-grid">
+        <div class="device">
+          <h4>Luminosidad</h4>
+          <div class="value"><span id="lum"></span><small> lux</small></div>
+          <div class="meter" id="lumBar"><span></span></div>
+        </div>
+        <div class="device">
+          <h4>Temperatura</h4>
+          <div class="value"><span id="temp"></span><small> °C</small></div>
+          <div class="meter" id="tempBar"><span></span></div>
+        </div>
+        <div class="device">
+          <h4>Humedad exterior</h4>
+          <div class="value"><span id="humedad"></span><small> %</small></div>
+          <div class="meter" id="humBar"><span></span></div>
+        </div>
+        <div class="device">
+          <h4>Calidad del aire</h4>
+          <div class="value"><span id="aire"></span><small> índice</small></div>
+          <div class="meter" id="aireBar"><span></span></div>
+        </div>
+      </div>
+    </section>
+    <section class="panel">
+      <h3>Actuadores</h3>
+      <div class="device-grid">
+        <div class="device">
+          <h4>Persiana</h4>
+          <div class="value" id="persiana"></div>
+          <div class="controls"><button class="toggle-btn" data-actuador="persiana">Toggle</button></div>
+          <div class="state">Control de luz natural</div>
+        </div>
+        <div class="device">
+          <h4>A/A</h4>
+          <div class="value" id="aa"></div>
+          <div class="controls"><button class="toggle-btn" data-actuador="aa">Toggle</button></div>
+          <div class="state">Climatización principal</div>
+        </div>
+        <div class="device">
+          <h4>Calefacción</h4>
+          <div class="value" id="calefaccion"></div>
+          <div class="controls"><button class="toggle-btn" data-actuador="calefaccion">Toggle</button></div>
+          <div class="state">Sistema de calefacción</div>
+        </div>
+        <div class="device">
+          <h4>Ventanas</h4>
+          <div class="value" id="ventanas"></div>
+          <div class="controls"><button class="toggle-btn" data-actuador="ventanas">Toggle</button></div>
+          <div class="state">Ventilación y seguridad</div>
+        </div>
+        <div class="device">
+          <h4>Toldo</h4>
+          <div class="value" id="toldo"></div>
+          <div class="controls"><button class="toggle-btn" data-actuador="toldo">Toggle</button></div>
+          <div class="state">Protección solar / lluvia</div>
+        </div>
+        <div class="device">
+          <h4>Purificador</h4>
+          <div class="value" id="purificador"></div>
+          <div class="controls"><button class="toggle-btn" data-actuador="purificador">Toggle</button></div>
+          <div class="state">Calidad del aire</div>
+        </div>
+      </div>
+
+      <!-- Acciones manuales antiguas removidas: usar botones toggle por tarjeta -->
+    </section>
+
+    <section class="logs">
+      <article class="panel">
+        <h3>Histórico de eventos</h3>
+        <div class="log-window">
+          <ul id="historico" class="log-list"></ul>
+        </div>
+      </article>
+      <article class="panel">
+        <h3>Alarmas y notificaciones</h3>
+        <div class="log-window">
+          <ul id="alarmas" class="log-list"></ul>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    const sensorConfig = {
+      luminosidad: { max: 1000, warnMin: 300, warnMax: 700, kind: 'sol' },
+      temperatura: { max: 50, warnMin: 18, warnMax: 27, kind: 'temperatura' },
+      humedadExterior: { max: 100, warnMin: 50, warnMax: 80, kind: 'humedad' },
+      calidadAire: { max: 1000, warnMin: 0, warnMax: 400, kind: 'aire' }
+    };
+
+    function valor(v) {
+      return v === null || typeof v === 'undefined' ? 'sin datos' : v;
+    }
+
+    function formatearFecha(ts) {
+      const d = new Date(ts);
+      return Number.isNaN(d.getTime()) ? 'ahora' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function descripcionEvento(e) {
+      if (e.tipo === 'medida') {
+        return `${e.sensor}: ${e.valor}`;
+      }
+      if (e.tipo === 'actuador') {
+        return `${e.actuador} => ${e.accion}${e.automatico ? ' (auto)' : ''}`;
+      }
+      if (e.tipo === 'alarma' || e.tipo === 'notificacion') {
+        return e.mensaje;
+      }
+      if (e.tipo === 'estado-global') {
+        return `Estado global: ${e.estado}`;
+      }
+      return e.mensaje || 'Evento';
+    }
+
+    function pintarEvento(ul, evento, clase = '') {
+      ul.insertAdjacentHTML('beforeend', `<li class="log-item ${clase}"><strong>${descripcionEvento(evento)}</strong><small>${formatearFecha(evento.timestamp)}</small></li>`);
+      ul.parentElement.scrollTop = ul.parentElement.scrollHeight;
+    }
+
+    function setMeter(barId, value, config, kind = 'default') {
+      const meter = document.getElementById(barId);
+      const fill = meter.querySelector('span');
+      const numeric = value === null || typeof value === 'undefined' ? 0 : Number(value);
+      const percentage = Math.max(0, Math.min(100, (numeric / config.max) * 100));
+      fill.style.width = `${percentage}%`;
+      meter.classList.remove('is-warn', 'is-bad');
+      if (kind === 'warn') meter.classList.add('is-warn');
+      if (kind === 'bad') meter.classList.add('is-bad');
+    }
+
+    function updateSystemChip(mode) {
+      const dot = document.getElementById('globalDot');
+      dot.className = 'dot';
+      if (mode === 'LLUVIA' || mode === 'CONFLICTO') dot.classList.add('bad');
+      else if (mode === 'ALERTA_CLIMA' || mode === 'ALERTA_AIRE' || mode === 'MODO_AHORRO') dot.classList.add('warn');
+    }
+
+    function updateAlertsCount() {
+      const total = document.getElementById('alarmas').children.length;
+      document.getElementById('alertCount').textContent = total;
+    }
+
+    function updateRestrictionText(est) {
+      const piezas = [];
+      const ventanasBloqueadasHasta = est.sistema?.ventanasBloqueadasHasta;
+      const aaPausadoHasta = est.sistema?.aaPausadoHasta;
+      if (ventanasBloqueadasHasta) piezas.push(`Ventanas hasta ${formatearFecha(ventanasBloqueadasHasta)}`);
+      if (aaPausadoHasta) piezas.push(`A/A hasta ${formatearFecha(aaPausadoHasta)}`);
+      document.getElementById('restricciones').textContent = piezas.length ? piezas.join(' · ') : 'Ninguna';
+    }
+
+    function actualizarSensores(est) {
+      document.getElementById('lum').textContent = valor(est.sensores.luminosidad);
+      document.getElementById('temp').textContent = valor(est.sensores.temperatura);
+      document.getElementById('humedad').textContent = valor(est.sensores.humedadExterior);
+      document.getElementById('aire').textContent = valor(est.sensores.calidadAire);
+
+      setMeter('lumBar', est.sensores.luminosidad, sensorConfig.luminosidad, est.sensores.luminosidad > sensorConfig.luminosidad.warnMax || est.sensores.luminosidad < sensorConfig.luminosidad.warnMin ? 'warn' : 'default');
+      setMeter('tempBar', est.sensores.temperatura, sensorConfig.temperatura, est.sensores.temperatura < sensorConfig.temperatura.warnMin || est.sensores.temperatura > sensorConfig.temperatura.warnMax ? 'warn' : 'default');
+      setMeter('humBar', est.sensores.humedadExterior, sensorConfig.humedadExterior, est.sensores.humedadExterior > sensorConfig.humedadExterior.warnMax ? 'bad' : est.sensores.humedadExterior > sensorConfig.humedadExterior.warnMin ? 'warn' : 'default');
+      setMeter('aireBar', est.sensores.calidadAire, sensorConfig.calidadAire, est.sensores.calidadAire < sensorConfig.calidadAire.warnMax ? 'bad' : 'default');
+    }
+
+    function actualizarActuadores(est) {
+      document.getElementById('persiana').textContent = est.actuadores.persiana;
+      document.getElementById('aa').textContent = est.actuadores.aa;
+      document.getElementById('calefaccion').textContent = est.actuadores.calefaccion;
+      document.getElementById('ventanas').textContent = est.actuadores.ventanas;
+      document.getElementById('toldo').textContent = est.actuadores.toldo;
+      document.getElementById('purificador').textContent = est.actuadores.purificador;
+    }
+
+    function appendRow(targetId, texto, clase = '') {
+      const ul = document.getElementById(targetId);
+      ul.insertAdjacentHTML('beforeend', `<li class="log-item ${clase}"><strong>${texto}</strong></li>`);
+      ul.parentElement.scrollTop = ul.parentElement.scrollHeight;
+      updateAlertsCount();
+    }
+
+    socket.on('estado', est => {
+      actualizarSensores(est);
+      actualizarActuadores(est);
+      document.getElementById('estadoGlobal').textContent = est.sistema?.modoGlobal || 'NORMAL';
+      document.getElementById('estadoMotivo').textContent = est.sistema?.motivoEstado || 'Sistema estable';
+      updateSystemChip(est.sistema?.modoGlobal || 'NORMAL');
+      updateRestrictionText(est);
+    });
+    socket.on('historico', hist => {
+      const ul = document.getElementById('historico');
+      ul.innerHTML = '';
+      hist.forEach(e => pintarEvento(ul, e));
+      updateAlertsCount();
+    });
+    socket.on('nueva-medida', e => {
+      pintarEvento(document.getElementById('historico'), e);
+      updateAlertsCount();
+    });
+    socket.on('evento', e => {
+      pintarEvento(document.getElementById('historico'), e);
+      updateAlertsCount();
+    });
+    socket.on('alarma', a => {
+      pintarEvento(document.getElementById('alarmas'), a, 'alarma');
+    });
+    socket.on('notificacion', n => {
+      const clase = n.nivel === 'rojo' ? 'alarma' : n.nivel === 'amarillo' ? 'advertencia' : 'notificacion';
+      pintarEvento(document.getElementById('alarmas'), n, clase);
+    });
+    function actuar(actuador, accion) {
+      socket.emit('actuar', { actuador, accion });
+    }
+
+    // Toggle button logic
+    function nextActionFor(actuador, current) {
+      const cur = (current || '').toString().trim().toLowerCase();
+      switch (actuador) {
+        case 'persiana':
+          return cur === 'abierta' ? 'cerrada' : 'abierta';
+        case 'aa':
+          return cur === 'encendido' ? 'apagado' : 'encendido';
+        case 'calefaccion':
+          return cur === 'encendido' ? 'apagado' : 'encendido';
+        case 'ventanas':
+          return cur === 'abiertas' ? 'cerradas' : 'abiertas';
+        case 'toldo':
+          return cur === 'extendido' ? 'recogido' : 'extendido';
+        case 'purificador':
+          return cur === 'encendido' ? 'apagado' : 'encendido';
+        default:
+          return null;
+      }
+    }
+
+    function updateToggleLabel(actuador) {
+      const btn = document.querySelector(`button.toggle-btn[data-actuador="${actuador}"]`);
+      if (!btn) return;
+      const cur = document.getElementById(actuador)?.textContent || '';
+      const next = nextActionFor(actuador, cur);
+      if (!next) btn.textContent = 'Toggle';
+      else {
+        const labelMap = { abierta: 'Abrir', cerrada: 'Cerrar', abiertas: 'Abrir', cerradas: 'Cerrar', encendido: 'Encender', apagado: 'Apagar', extendido: 'Extender', recogido: 'Recoger' };
+        btn.textContent = labelMap[next] || (next.charAt(0).toUpperCase() + next.slice(1));
+      }
+    }
+
+    function setupToggleButtons() {
+      document.querySelectorAll('button.toggle-btn').forEach(btn => {
+        const actuador = btn.dataset.actuador;
+        btn.addEventListener('click', () => {
+          const current = document.getElementById(actuador)?.textContent || '';
+          const accion = nextActionFor(actuador, current);
+          if (!accion) return;
+          btn.disabled = true;
+          actuar(actuador, accion);
+          setTimeout(() => { btn.disabled = false; }, 1200);
+        });
+        updateToggleLabel(btn.dataset.actuador);
+      });
+    }
+
+    // update labels when actuadores change
+    const originalActualizarActuadores = actualizarActuadores;
+    actualizarActuadores = function(est) {
+      originalActualizarActuadores(est);
+      ['persiana','aa','calefaccion','ventanas','toldo','purificador'].forEach(updateToggleLabel);
+    };
+
+    // init toggles after DOM ready
+    document.addEventListener('DOMContentLoaded', setupToggleButtons);
+  </script>
+</body>
+</html>

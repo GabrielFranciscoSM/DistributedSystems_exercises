@@ -1,0 +1,35 @@
+// Elección en anillo - Chang y Roberts
+
+anillo::[p:1...n]
+id = mi_id
+estado = "seguidor"
+lider = null
+
+do
+
+  [ estado == "seguidor" recive iniciar_eleccion() ->
+      estado = "candidato"
+      enviar election(id) a siguiente
+    ]
+
+  [ recive election(j) ->
+      if j < id then
+        enviar election(id) a siguiente
+      else if j > id then
+        enviar election(j) a siguiente
+      else
+        estado = "lider"
+        lider = id
+        enviar leader(id) a siguiente
+      fi
+    ]
+
+  [ recive leader(k) ->
+      lider = k
+      estado = "seguidor"
+      if k != id then
+        enviar leader(k) a siguiente
+      fi
+    ]
+
+od

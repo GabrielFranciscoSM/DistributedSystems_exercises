@@ -1,0 +1,22 @@
+// Sincronización de tiempo - Cristian
+
+cliente:
+  do
+    [ hay_evento("sincronizar") recive solicitar_sync() ->
+        t0 = ahora_local()
+        enviar time_request() al servidor
+      ]
+
+    [ hay_mensaje("time_response") recive time_response(ts) ->
+        t1 = ahora_local()
+        rtt = t1 - t0
+        ajustar_reloj(ts + rtt / 2)
+      ]
+  od
+
+servidor:
+  do
+    [ hay_mensaje("time_request") recive time_request(cliente) ->
+        enviar time_response(ahora_local()) a cliente
+      ]
+  od

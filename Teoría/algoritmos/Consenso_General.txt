@@ -1,0 +1,53 @@
+// Consenso general - esquema por rondas con mayoria
+
+participantes::[p:1...n]
+balota = 0
+estado = "reposo"
+valor_propuesto = null
+valor_final = null
+promesas = 0
+aceptaciones = 0
+
+do
+
+  [ estado == "reposo" recive propose(v) ->
+      balota = balota + 1
+      valor_propuesto = v
+      valor_final = v
+      promesas = 0
+      aceptaciones = 0
+      estado = "preparando"
+      enviar prepare(balota) a todos
+    ]
+
+  [ estado == "preparando" y hay_mensaje("promise") recive promise(pid, v_prev) ->
+      promesas = promesas + 1
+      if v_prev != null then
+        valor_final = v_prev
+      fi
+    ]
+
+  [ estado == "preparando" y promesas >= mayoria(participantes) recive avanzar_a_aceptacion() ->
+      estado = "aceptando"
+      enviar accept(balota, valor_final) a todos
+    ]
+
+  [ estado == "aceptando" y hay_mensaje("accepted") recive accepted(pid) ->
+      aceptaciones = aceptaciones + 1
+    ]
+
+  [ estado == "aceptando" y aceptaciones >= mayoria(participantes) recive decidir() ->
+      estado = "decidido"
+      enviar decide(valor_final) a todos
+    ]
+
+  [ hay_mensaje("decide") recive decide(v) ->
+      valor_final = v
+      estado = "decidido"
+    ]
+
+  [ estado != "reposo" y hay_evento("timeout") recive timeout() ->
+      estado = "reposo"
+    ]
+
+od

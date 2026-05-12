@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>Diagramas del Parser — Calculadora RPC</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #0f1117;
+            color: #e2e8f0;
+            padding: 2rem;
+            max-width: 1100px;
+            margin: auto;
+        }
+
+        h1 {
+            color: #7dd3fc;
+            border-bottom: 1px solid #334155;
+            padding-bottom: .5rem;
+        }
+
+        h2 {
+            color: #a5f3fc;
+            margin-top: 2.5rem;
+        }
+
+        p {
+            color: #94a3b8;
+            line-height: 1.6;
+        }
+
+        .diagram-box {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            overflow-x: auto;
+        }
+
+        code {
+            background: #0f172a;
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: #f0abfc;
+            font-size: .9em;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-top: 1rem;
+        }
+
+        th {
+            background: #1e3a5f;
+            padding: .6rem 1rem;
+            text-align: left;
+        }
+
+        td {
+            padding: .5rem 1rem;
+            border-bottom: 1px solid #1e293b;
+            color: #94a3b8;
+        }
+
+        tr:hover td {
+            background: #1e293b;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>🔍 Flujo del Parser — Calculadora con RPC</h1>
+    <p>Expresión de ejemplo: <code>3 + 2 * (4 - 1)</code> — resultado esperado: <code>9.0</code></p>
+    <p>El parser implementa <strong>descenso recursivo</strong> con tres niveles que respetan precedencia de operadores:
+    </p>
+    <table>
+        <tr>
+            <th>Función</th>
+            <th>Qué maneja</th>
+            <th>Precedencia</th>
+        </tr>
+        <tr>
+            <td><code>parse_expression</code></td>
+            <td><code>+</code> y <code>-</code></td>
+            <td>Baja</td>
+        </tr>
+        <tr>
+            <td><code>parse_term</code></td>
+            <td><code>*</code> y <code>/</code></td>
+            <td>Media</td>
+        </tr>
+        <tr>
+            <td><code>parse_factor</code></td>
+            <td>números, paréntesis, unario</td>
+            <td>Alta</td>
+        </tr>
+    </table>
+
+    <h2>Diagrama 1 — Árbol de llamadas recursivas</h2>
+    <p>Muestra cómo se descompone la expresión por niveles y dónde se disparan las llamadas RPC.</p>
+    <div class="diagram-box">
+        <pre class="mermaid">
+graph TD
+    A["parse_expression<br/>'3 + 2 * (4 - 1)'"] --> B["parse_term [lhs]"]
+    B --> C["parse_factor"]
+    C --> N1["strtof → 3.0 ✓"]
+
+    A --> D["loop: op='+' → parse_term [rhs]"]
+    D --> E["parse_factor"]
+    E --> N2["strtof → 2.0 ✓"]
+    D --> F["loop: op='*' → parse_factor"]
+    F --> G["'(' detectado<br/>parse_expression recursivo<br/>'4 - 1'"]
+    G --> H["parse_term [lhs]"]
+    H --> I["parse_factor"]
+    I --> N3["strtof → 4.0 ✓"]
+    G --> J["loop: op='-' → parse_term [rhs]"]
+    J --> K["parse_factor"]
+    K --> N4["strtof → 1.0 ✓"]
+    J --> RPC1["🔌 remote_apply('-', 4.0, 1.0)<br/>sub_1() via UDP RPC → 3.0"]
+    F --> CLOSE["')' consumido ✓ → 3.0"]
+    D --> RPC2["🔌 remote_apply('*', 2.0, 3.0)<br/>mul_1() via UDP RPC → 6.0"]
+    A --> RPC3["🔌 remote_apply('+', 3.0, 6.0)<br/>add_1() via UDP RPC → 9.0"]
+    RPC3 --> OUT["✅ result.value = 9.0"]
+
+    style N1 fill:#2d6a4f,color:#fff,stroke:#52b788
+    style N2 fill:#2d6a4f,color:#fff,stroke:#52b788
+    style N3 fill:#2d6a4f,color:#fff,stroke:#52b788
+    style N4 fill:#2d6a4f,color:#fff,stroke:#52b788
+    style RPC1 fill:#6d28d9,color:#fff,stroke:#a78bfa
+    style RPC2 fill:#6d28d9,color:#fff,stroke:#a78bfa
+    style RPC3 fill:#6d28d9,color:#fff,stroke:#a78bfa
+    style OUT fill:#1e40af,color:#fff,stroke:#60a5fa
+    style CLOSE fill:#374151,color:#d1d5db,stroke:#6b7280
+</pre>
+    </div>
+
+    <script>
+        mermaid.initialize({ startOnLoad: true, theme: 'dark' });
+    </script>
+</body>
+
+</html>

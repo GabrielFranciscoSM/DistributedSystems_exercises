@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Connections</title>
+</head>
+<body>
+  <span id="mensaje-servicio"></span>
+  <div id="lista-usuarios"></div>
+  <script src="/socket.io/socket.io.js"></script>
+    <script>
+  function mostrarMensaje(msg) {
+    const spanMsg = document.getElementById('mensaje-servicio');
+    spanMsg.textContent = msg;
+  }
+
+  function actualizarLista(usuarios) {
+    const listCont = document.getElementById('lista-usuarios');
+    while (listCont.firstChild) listCont.removeChild(listCont.firstChild);
+    const listElement = document.createElement('ul');
+    listCont.appendChild(listElement);
+    const num = usuarios.length;
+    for (var i = 0; i < num; i++) {
+      const listItem = document.createElement('li');
+      listItem.textContent = usuarios[i].address + ':' + usuarios[i].port;
+      listElement.appendChild(listItem);
+    }
+  }
+
+  const serviceURL = window.location.origin;
+  const socket = io(serviceURL);
+  socket.on('connect', () => {
+    socket.emit('output=evt', 'Hola Servicio!');
+  });
+  socket.on('output=evt', (data) => {
+    mostrarMensaje('Mensaje de servicio: ' + data);
+  });
+  socket.on('all=connections', (data) => {
+    actualizarLista(data);
+  });
+  socket.on('disconnect', () => {
+    mostrarMensaje('El servicio ha dejado de funcionar!!');
+  });
+    </script>
+</body>
+</html>

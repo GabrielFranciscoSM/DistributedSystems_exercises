@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Simulación Sensores</title>
+  <link rel="stylesheet" href="/css/sensores.css">
+</head>
+<body>
+  <div class="shell">
+    <div class="header-row">
+      <div>
+        <h2>Simulación de Sensores</h2>
+        <p class="subtitle">Panel de inyección de medidas con tarjetas visuales para ver al instante cómo se comporta cada sensor antes de enviar los datos al sistema.</p>
+      </div>
+      <span class="pill"><span class="dot"></span><span id="lastSend">sin envíos todavía</span></span>
+    </div>
+
+    <div class="top-grid">
+      <article class="sensor-card">
+        <h4>Luminosidad</h4>
+        <div class="sensor-value"><span id="prevLum">0</span> lux</div>
+        <div class="sensor-meta" id="hintLum">Baja</div>
+        <div class="meter" id="previewLum"><span></span></div>
+      </article>
+      <article class="sensor-card">
+        <h4>Temperatura</h4>
+        <div class="sensor-value"><span id="prevTemp">0</span> °C</div>
+        <div class="sensor-meta" id="hintTemp">Estable</div>
+        <div class="meter" id="previewTemp"><span></span></div>
+      </article>
+      <article class="sensor-card">
+        <h4>Humedad exterior</h4>
+        <div class="sensor-value"><span id="prevHum">0</span> %</div>
+        <div class="sensor-meta" id="hintHum">Seca</div>
+        <div class="meter" id="previewHum"><span></span></div>
+      </article>
+      <article class="sensor-card">
+        <h4>Calidad del aire</h4>
+        <div class="sensor-value"><span id="prevAir">0</span></div>
+        <div class="sensor-meta" id="hintAir">Buena</div>
+        <div class="meter" id="previewAir"><span></span></div>
+      </article>
+    </div>
+
+    <div class="layout">
+      <form class="panel" onsubmit="enviar();return false;">
+        <div class="campo">
+          <label for="lum">Luminosidad</label>
+          <input type="number" id="lum" min="0" max="2000">
+          <div class="rango">Aproximado: baja &lt; 300 | media 300-700 | alta &gt; 700</div>
+        </div>
+        <div class="campo">
+          <label for="temp">Temperatura</label>
+          <input type="number" id="temp" min="-20" max="50">
+          <div class="rango">Aproximado: baja &lt; 18 | media 18-27 | alta &gt; 27</div>
+        </div>
+        <div class="campo">
+          <label for="humedad">Humedad exterior</label>
+          <input type="number" id="humedad" min="0" max="100">
+          <div class="rango">Aproximado: seca &lt; 50 | húmeda 50-80 | lluvia &gt; 80</div>
+        </div>
+        <div class="campo">
+          <label for="aire">Calidad del aire</label>
+          <input type="number" id="aire" min="0" max="1000">
+          <div class="rango">Aproximado: buena &gt;= 400 | mala &lt; 400</div>
+        </div>
+        <button type="submit">Enviar medidas</button>
+      </form>
+
+      <section class="panel registro">
+        <h3>Registro de envíos</h3>
+        <div class="rango">Este bloque recoge lo que se va a mandar al servidor, para tener un log visual separado del panel principal.</div>
+        <ul id="registro" class="log-list"></ul>
+      </section>
+    </div>
+  </div>
+
+  <div id="msg" class="shell msgline"></div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    const sensorConfig = {
+      lum: { max: 2000, warnLow: 300, warnHigh: 700, hintLow: 'Baja', hintWarn: 'Normal', hintHigh: 'Alta' },
+      temp: { max: 50, warnLow: 18, warnHigh: 27, hintLow: 'Fría', hintWarn: 'Estable', hintHigh: 'Alta' },
+      humedad: { max: 100, warnLow: 50, warnHigh: 80, hintLow: 'Seca', hintWarn: 'Húmeda', hintHigh: 'Lluvia' },
+      aire: { max: 1000, warnLow: 400, warnHigh: 400, hintLow: 'Buena', hintWarn: 'Buena', hintHigh: 'Mala' }
+    };
+
+    function clamp(valor, min, max) {
+      return Math.min(max, Math.max(min, valor));
+    }
+
+    function barId(id) {
+      return document.getElementById(`preview${id.charAt(0).toUpperCase()}${id.slice(1)}`);
+    }
+
+    function updatePreview(id, value) {
+      const config = sensorConfig[id];
+      const numeric = Number.isFinite(value) ? value : 0;
+      const percentage = clamp((numeric / config.max) * 100, 0, 100);
+      const meter = barId(id);
+      const fill = meter.querySelector('span');
+      fill.style.width = `${percentage}%`;
+      meter.classList.remove('is-warn', 'is-bad');
+
+      let hint = config.hintLow;
+      if (id === 'aire') {
+        hint = numeric < config.warnLow ? 'Mala' : 'Buena';
+        meter.classList.toggle('is-bad', numeric < config.warnLow);
+      } else if (id === 'humedad') {
+        if (numeric > config.warnHigh) {
+          hint = 'Lluvia';
+          meter.classList.add('is-bad');
+        } else if (numeric > config.warnLow) {
+          hint = 'Húmeda';
+          meter.classList.add('is-warn');
+        }
+      } else {
+        if (numeric < config.warnLow) hint = config.hintLow;
+        else if (numeric > config.warnHigh) hint = config.hintHigh;
+        else hint = config.hintWarn;
+        if (numeric < config.warnLow || numeric > config.warnHigh) meter.classList.add('is-warn');
+      }
+
+      document.getElementById(`prev${id.charAt(0).toUpperCase()}${id.slice(1)}`).textContent = numeric || 0;
+      document.getElementById(`hint${id.charAt(0).toUpperCase()}${id.slice(1)}`).textContent = hint;
+    }
+
+    function logRegistro(texto) {
+      const ul = document.getElementById('registro');
+      const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      ul.insertAdjacentHTML('afterbegin', `<li class="log-item"><strong>${texto}</strong><small>${ts}</small></li>`);
+      if (ul.children.length > 8) {
+        ul.removeChild(ul.lastElementChild);
+      }
+    }
+
+    ['lum', 'temp', 'humedad', 'aire'].forEach(id => {
+      const input = document.getElementById(id);
+      input.addEventListener('input', () => updatePreview(id, Number(input.value)));
+    });
+
+    updatePreview('lum', 0);
+    updatePreview('temp', 0);
+    updatePreview('humedad', 0);
+    updatePreview('aire', 0);
+
+    function enviar() {
+      const lum = parseInt(document.getElementById('lum').value);
+      const temp = parseInt(document.getElementById('temp').value);
+      const humedad = parseInt(document.getElementById('humedad').value);
+      const aire = parseInt(document.getElementById('aire').value);
+      if (!isNaN(lum)) {
+        socket.emit('nueva-medida', { tipo: 'luminosidad', valor: lum });
+        logRegistro(`Luminosidad enviada: ${lum}`);
+      }
+      if (!isNaN(temp)) {
+        socket.emit('nueva-medida', { tipo: 'temperatura', valor: temp });
+        logRegistro(`Temperatura enviada: ${temp}`);
+      }
+      if (!isNaN(humedad)) {
+        socket.emit('nueva-medida', { tipo: 'humedadExterior', valor: humedad });
+        logRegistro(`Humedad exterior enviada: ${humedad}`);
+      }
+      if (!isNaN(aire)) {
+        socket.emit('nueva-medida', { tipo: 'calidadAire', valor: aire });
+        logRegistro(`Calidad del aire enviada: ${aire}`);
+      }
+      document.getElementById('lastSend').textContent = 'medidas enviadas';
+      document.getElementById('msg').textContent = 'Medidas enviadas';
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+// Consenso bizantino - esquema por rondas
+
+generales::[g:1...n]
+f = max_bizantinos
+fase = 0
+estado = "reposo"
+valor_local = null
+valor_decidido = null
+recibidos = map()
+
+do
+
+  [ estado == "reposo" recive iniciar_consenso(v) ->
+      fase = 1
+      valor_local = v
+      recibidos[fase] = { (mi_id, v) }
+      estado = "difundiendo"
+      enviar round(fase, v) a todos
+    ]
+
+  [ estado == "difundiendo" recive round(r, v) ->
+      recibidos[r] = recibidos[r] union { (origen, v) }
+      if r < f + 1 then
+        reenviar round(r, v) a todos menos origen
+      fi
+    ]
+
+  [ estado == "difundiendo" y fase == f + 1 recive cerrar_rondas() ->
+      valor_decidido = mayoria_simple(recibidos[f + 1])
+      estado = "decidido"
+      enviar decision(valor_decidido) a todos
+    ]
+
+  [ recive decision(v) ->
+      valor_decidido = v
+      estado = "decidido"
+    ]
+
+od

@@ -1,0 +1,57 @@
+# Instrucciones guardadas — Pseudocódigo
+
+servidor::[i:1...n]
+
+seleccionados = {}
+
+do
+
+[ empty(seleccionar) y empty(deseleccionar) recive registrar(dato) ->
+    servidor = servidor ∪ {dato}
+  ]
+
+[ empty(seleccionar) y empty(deseleccionar) recive listar() ->
+    devolver servidor
+  ]
+
+[ --- recive seleccionar(contactos) ->
+    // request.contactos es lista de ids válidos
+    seleccionados = seleccionados ∪ contactos
+    devolver |seleccionados|
+  ]
+
+[ seleccionados > 0 recive deseleccionar(contactos) ->
+    seleccionados = seleccionados \ contactos
+    devolver |seleccionados|
+  ]
+
+[ empty(seleccionar) y empty(deseleccionar) y seleccionados == 1 recive consultar() ->
+    id = any(seleccionados)
+    devolver servidor.buscar(id)
+  ]
+
+[ empty(seleccionar) y empty(deseleccionar) y seleccionados == 1 recive editar(nuevosDatos) ->
+    id = any(seleccionados)
+    servidor.actualizar(id, nuevosDatos)
+    devolver OK
+  ]
+
+[ empty(seleccionar) y empty(deseleccionar) y seleccionados > 0 recive eliminar() ->
+    for id in seleccionados do
+      servidor.remover(id)
+    od
+    seleccionados = {}
+    devolver OK
+  ]
+
+[ otherwise recive * ->
+    devolver ERROR("Operación no permitida en el estado actual")
+  ]
+
+od
+
+// Notas:
+// - `empty(seleccionar)` y `empty(deseleccionar)` indican que no hay
+//   otras operaciones de selección/deselección en curso.
+// - Las operaciones de consultar/editar requieren exactamente 1 seleccionado.
+// - Eliminar permite múltiples seleccionados y limpia el conjunto tras eliminar.

@@ -1,0 +1,501 @@
+\documentclass[12pt,a4paper]{article}
+
+% --- Codificación y lengua ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+
+% --- Tipografía ---
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% --- Márgenes ---
+\usepackage[left=2.5cm,right=2.5cm,top=3cm,bottom=3cm,headheight=14.5pt]{geometry}
+
+% --- Código fuente ---
+\usepackage{listings}
+\usepackage{xcolor}
+
+\definecolor{codegreen}{rgb}{0.2,0.6,0.3}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.97,0.97,0.97}
+\definecolor{rustorange}{rgb}{0.8, 0.3, 0.1}
+
+\lstdefinestyle{codestyle}{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{codegreen}\itshape,
+    keywordstyle=\color{blue}\bfseries,
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=true,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=4,
+    frame=single,
+    framerule=0.5pt,
+    rulecolor=\color{gray!40},
+}
+\lstset{
+    style=codestyle,
+    literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1 {ñ}{{\~n}}1 {Ñ}{{\~N}}1 {¿}{{?`}}1 {¡}{{!`}}1
+}
+
+\lstdefinelanguage{Thrift}{
+  keywords={namespace, struct, service, double, bool, string, i32, i64, list, map, set, void, exception, throws},
+  keywordstyle=\color{blue}\bfseries,
+  ndkeywords={optional, required},
+  ndkeywordstyle=\color{rustorange}\bfseries,
+  identifierstyle=\color{black},
+  sensitive=false,
+  comment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  commentstyle=\color{codegreen}\ttfamily,
+  stringstyle=\color{codepurple}\ttfamily,
+  morestring=[b]',
+  morestring=[b]"
+}
+
+% --- Gráficos y diagramas ---
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds}
+
+% --- Hipervínculos ---
+\usepackage[hidelinks]{hyperref}
+
+% --- Otros ---
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{amssymb}
+
+% --- Cabeceras ---
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{Diseño de Sistemas Distribuidos}
+\lhead{Práctica 2.2}
+\cfoot{\thepage}
+
+% ---
+\setlength{\emergencystretch}{3em}
+
+\begin{document}
+
+% --- Portada ---
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    {\LARGE\bfseries Diseño de Sistemas Distribuidos\par}
+    \vspace{0.4cm}
+    {\large Práctica 2.2 \par}
+    \vspace{1.5cm}
+    \rule{\textwidth}{1pt}
+    \vspace{0.4cm}
+    {\Huge\bfseries Apache Thrift \par}
+    {\large Calculadora políglota de expresiones aritméticas y geométricas \par}
+    \vspace{0.4cm}
+    \rule{\textwidth}{1pt}
+    \vspace{2cm}
+    {\large Gabriel Sánchez Muñoz \par}
+    \vfill
+    {\large\today\par}
+\end{titlepage}
+
+% --- Índice ---
+\tableofcontents
+\newpage
+
+% ---
+\section{Introducción}
+
+En este entregable se implementa una calculadora capaz de desglosar y procesar 
+expresiones aritméticas respetando la precedencia de operadores, integrando además 
+potencias y un conjunto de funciones matemáticas y geométricas. 
+
+El flujo de funcionamiento comienza cuando el cliente manda la expresión textual 
+completa (por ejemplo, \texttt{area\_triangle(10, 5) + 3 * log(area\_circle(2))}). 
+Un servidor intermediario Frontend escrito en Python la procesa y valida 
+sintácticamente. A continuación, para cada operación individual aislada, realiza una 
+llamada a un servidor Backend de cálculo escrito en Rust. De este modo, se resuelve 
+la jerarquía matemática hasta devolver el resultado final al cliente.
+
+% ---
+\section{Arquitectura del sistema}
+
+El sistema está compuesto por tres procesos:
+
+\begin{enumerate}[label=\textbf{\arabic*.}]
+    \item \textbf{Cliente (\texttt{client.py}):} lee la expresión por argumentos de terminal y la envía compactada al intermediario mediante la función IDL remota \texttt{eval\_expr}.
+    \item \textbf{Servidor Frontend (\texttt{server.py}):} actúa como nodo frontend expuesto en el puerto \texttt{9090}. Analiza la jerarquía de la cadena de texto con un parser de descenso recursivo, detecta fallos léxicos, y llama transparentemente al procesador numérico pesado \texttt{Backend}.
+    \item \textbf{Servidor Backend (\texttt{main.rs}):} implementa de manera independiente las operaciones aritméticas complejas a través de una API Thrift en el puerto \texttt{9091}. Es robusto devolviendo \texttt{NaN} sin lanzar excepciones fatales para dominios de operaciones inválidos (división por cero o raíces imaginarias).
+\end{enumerate}
+
+Para conseguir esta arquitectura se han tenido que seguir los siguientes pasos:
+\begin{itemize}
+    \item Diseñar las estructuras del mensaje, de respuestas (exitoso/error) y de las primitivas expuestas en \texttt{calculator.thrift}.
+    \item Compilar los stubs en Python (\texttt{gen-py}) y en Rust.
+    \item Garantizar la robustez y control de fallos en el Frontend para los hipotéticos escenarios en los que el Backend de Rust se caiga a medio procesar un árbol de operaciones.
+\end{itemize}
+
+% ---
+\section{Interfaz RPC con Thrift}
+
+En el documento .thrift se redacta la interfaz de los servidores, así como los tipos de datos compartidos entre ambos. 
+Estas serán posteriormente implementadas en Python y Rust. A continuación se explica la estructura y diseño de esta interfaz:
+
+Este fichero declara explícitamente dos \textit{namespaces}:
+\begin{itemize}
+    \item \texttt{namespace py calculator}: indica al compilador de Thrift que el código generado para Python se organiza bajo el módulo \texttt{calculator}.
+    \item \texttt{namespace rs calculator}: indica que el código generado para Rust se organiza bajo el módulo homónimo \texttt{calculator}.
+\end{itemize}
+
+Declarando estos namespaces facilitamos la implementación en ambos lenguajes, ya que el código generado por Thrift se ubicará automáticamente bajo dichos espacios de nombres, evitando colisiones y organizando la estructura de módulos de manera coherente.
+
+Además, se definen las siguientes estructuras comunes:
+\begin{itemize}
+    \item \texttt{EvalResult}: respuesta estándar del frontend al cliente. Incluye \texttt{ok} (éxito), \texttt{value} (resultado numérico) y \texttt{error} (mensaje descriptivo cuando \texttt{ok=False}).
+    \item \texttt{Operands}: contenedor genérico de dos operandos en coma flotante (\texttt{op1}, \texttt{op2}) para operaciones binarias.
+\end{itemize}
+
+Sobre estos tipos se construyen dos servicios diferenciados, uno por rol de servidor en la arquitectura:
+\begin{itemize}
+    \item \texttt{CalculatorFrontend}: servicio expuesto por el servidor Python (puerto 9090), con una única operación de alto nivel \texttt{eval\_expr}, orientada a recibir expresiones completas en texto.
+    \item \texttt{CalculatorBackend}: servicio expuesto por el servidor Rust (puerto 9091), con primitivas matemáticas atómicas (aritmética, trigonometría y áreas) usadas internamente por el frontend.
+\end{itemize}
+
+Gracias a este diseño, el cliente solo conoce la API de frontend, mientras que la descomposición y delegación de cálculos hacia el backend quedan ocultas tras los servidores.
+
+\begin{lstlisting}[language=Thrift, caption={Definición unificada en calculator.thrift}]
+namespace py calculator
+namespace rs calculator
+
+struct EvalResult {
+    1: bool ok;
+    2: double value;
+    3: string error;
+}
+
+struct Operands {
+    1: double op1;
+    2: double op2;
+}
+
+// Servicio expuesto al usuario final
+service CalculatorFrontend {
+    EvalResult eval_expr(1: string expr);
+}
+
+// Servicio matematico interno (Backend)
+service CalculatorBackend {
+    double add(1: Operands ops);
+    double sub(1: Operands ops);
+    double mul(1: Operands ops);
+    double div(1: Operands ops);
+    double pow(1: Operands ops);
+    double sqr_root(1: double op);
+    double log(1: double op);
+    double sin(1: double op);
+    double cos(1: double op);
+    double tan(1: double op);
+    
+    // Calculo de areas polimonicas
+    double area_circle(1: double radius);
+    double area_triangle(1: Operands base_height);
+    double area_square(1: double side);
+}
+\end{lstlisting}
+
+
+% ---
+\section{Implementación y Delegación}
+
+\subsection{Estructura de clases y handlers}
+
+La implementación queda estructurada en torno a componentes concretos con responsabilidades separadas:
+
+\begin{itemize}
+    \item \textbf{\texttt{client.py}} (función \texttt{main}): construye \texttt{CalculatorFrontend.Client}, abre el transporte, invoca \texttt{eval\_expr(expr)} y cierra la conexión en \texttt{finally}.
+    \item \textbf{\texttt{server.py} -- clase \texttt{ParserError}:} excepción de dominio del parser. Puede incluir posición y puntero visual sobre la expresión para facilitar diagnóstico.
+    \item \textbf{\texttt{server.py} -- clase \texttt{Parser}:} parser de descenso recursivo. Encapsula estado de parseo (\texttt{input}, \texttt{pos}) y delega cada operación al backend mediante \texttt{\_apply()}.
+    \item \textbf{\texttt{server.py} -- clase \texttt{CalculatorFrontendHandler}:} implementación del servicio Thrift de frontend. Gestiona conexión persistente al backend y expone \texttt{eval\_expr()} como punto de entrada remoto.
+    \item \textbf{\texttt{main.rs} -- clase \texttt{CalculadoraBackendHandler}:} componente que implementa la lógica del servicio backend generado por Thrift. Cada método \texttt{handle\_*} corresponde a una operación RPC concreta y realiza el cálculo asociado.
+\end{itemize}
+
+\subsection{Cliente (Python)}
+
+El cliente actúa como un punto de entrada sencillo por consola. Lee la expresión introducida mediante \texttt{sys.argv} y establece una conexión de red (\texttt{TBufferedTransport}) con el servidor Frontend corriendo de forma local.
+
+Esta separación permite mantener desacoplados el análisis sintáctico (Python) y el cálculo numérico (Rust), reutilizando el mismo archivo .thrift.
+
+\subsection{Servidor Intermediario (Parseador)}
+
+El análisis de la expresión (\textit{parsing}) se construye mediante las siguientes funciones jerárquicas, respetando la precedencia matemática estándar:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Función Python}    & \textbf{Operadores delegados asíncronamente} \\
+\midrule
+\texttt{parse\_expression} & \texttt{+} y \texttt{-}                       \\
+\texttt{parse\_term}       & \texttt{*} y \texttt{/}                       \\
+\texttt{parse\_pow}        & \texttt{\string^}                             \\
+\texttt{parse\_factor}     & Unarias (\texttt{sqr\_root, log...}), Literales y Áreas \\
+\bottomrule
+\end{tabular}
+\caption{Funciones de parseo en el Servidor Intermediario y delegación.}
+\end{table}
+
+
+\begin{figure}[H]
+\centering
+\caption{Árbol de llamadas recursivas del parser — expresión \texttt{3 + 2 * (4 - 1)} (resultado: \texttt{9.0}).}
+\resizebox{0.86\textwidth}{!}{%
+\begin{tikzpicture}[
+    arr/.style={-{Latex[length=2.4mm]}, semithick},
+    pbox/.style={draw, rounded corners=3pt, align=center,
+                 minimum width=2.8cm, minimum height=0.75cm,
+                 inner sep=2pt, font=\footnotesize, fill=gray!12},
+    gbox/.style={pbox, fill=green!40!black, text=white},
+    rbox/.style={pbox, fill=violet!65!black, text=white},
+    bbox/.style={pbox, fill=blue!65!black, text=white},
+    dbox/.style={pbox, fill=gray!50, text=white},
+]
+%% ---- Level 0 ----
+\node[pbox] (A)    at (8.5,  0)    {\texttt{parse\_expression}\\[2pt]
+                                     {\small\texttt{'3 + 2 * (4 - 1)'}}};
+%% ---- Level 1 ----
+\node[pbox] (B)    at (1.5, -3)    {\texttt{parse\_term [lhs]}};
+\node[pbox] (D)    at (8.5, -3)    {loop: \texttt{op='+'}\\
+                                     \texttt{parse\_term [rhs]}};
+\node[rbox] (RPC3) at (17,  -3)    {\texttt{remote\_apply('+')}\\[2pt]
+                                     {\scriptsize 3.0, 6.0 $\to$ 9.0}\\[1pt]
+                                     {\scriptsize\texttt{add\_1()} via UDP}};
+%% ---- Level 2 ----
+\node[pbox] (C)    at (1.5, -6)    {\texttt{parse\_factor}};
+\node[pbox] (E)    at (6,   -6)    {\texttt{parse\_factor}};
+\node[pbox] (F)    at (10,  -6)    {loop: \texttt{op='*'}\\
+                                     \texttt{parse\_factor}};
+\node[rbox] (RPC2) at (14,  -6)    {\texttt{remote\_apply('*')}\\[2pt]
+                                     {\scriptsize 2.0, 3.0 $\to$ 6.0}\\[1pt]
+                                     {\scriptsize\texttt{mul\_1()} via UDP}};
+\node[bbox] (OUT)  at (18,  -6)    {$\checkmark$\ \texttt{result.value}\\[2pt]
+                                     $= 9.0$};
+%% ---- Level 3 ----
+\node[gbox] (N1)   at (1.5, -9)    {\texttt{strtof} $\to$ 3.0\ $\checkmark$};
+\node[gbox] (N2)   at (6,   -9)    {\texttt{strtof} $\to$ 2.0\ $\checkmark$};
+\node[pbox] (G)    at (10,  -9)    {\texttt{'('} detectado\\[1pt]
+                                     {\scriptsize\texttt{parse\_expression} rec.}\\[1pt]
+                                     {\scriptsize\texttt{'4 - 1'}}};
+\node[dbox] (CLOSE)at (14,  -9)    {\texttt{')'} consumido\ $\checkmark$\\[2pt]
+                                     $\to$ 3.0};
+%% ---- Level 4 ----
+\node[pbox] (H)    at (8,   -12.5) {\texttt{parse\_term [lhs]}};
+\node[pbox] (J)    at (12,  -12.5) {loop: \texttt{op='-'}\\
+                                     \texttt{parse\_term [rhs]}};
+%% ---- Level 5 ----
+\node[pbox] (I)    at (8,   -16)   {\texttt{parse\_factor}};
+\node[pbox] (K)    at (12,  -16)   {\texttt{parse\_factor}};
+\node[rbox] (RPC1) at (16,  -16)   {\texttt{remote\_apply('-')}\\[2pt]
+                                     {\scriptsize 4.0, 1.0 $\to$ 3.0}\\[1pt]
+                                     {\scriptsize\texttt{sub\_1()} via UDP}};
+%% ---- Level 6 ----
+\node[gbox] (N3)   at (8,   -19)   {\texttt{strtof} $\to$ 4.0\ $\checkmark$};
+\node[gbox] (N4)   at (12,  -19)   {\texttt{strtof} $\to$ 1.0\ $\checkmark$};
+
+%% ---- Arrows ----
+% From A
+\draw[arr] (A) -- (B);
+\draw[arr] (A) -- (D);
+\draw[arr] (A) -- (RPC3);
+% RPC3 -> OUT
+\draw[arr] (RPC3) -- (OUT);
+% From B
+\draw[arr] (B) -- (C);
+\draw[arr] (C) -- (N1);
+% From D
+\draw[arr] (D) -- (E);
+\draw[arr] (D) -- (F);
+\draw[arr] (D) -- (RPC2);
+\draw[arr] (E) -- (N2);
+% From F
+\draw[arr] (F) -- (G);
+\draw[arr] (F) -- (CLOSE);
+% From G
+\draw[arr] (G) -- (H);
+\draw[arr] (G) -- (J);
+% From H
+\draw[arr] (H) -- (I);
+\draw[arr] (I) -- (N3);
+% From J
+\draw[arr] (J) -- (K);
+\draw[arr] (J) -- (RPC1);
+\draw[arr] (K) -- (N4);
+\end{tikzpicture}}
+\end{figure}
+
+
+Para resolver cada operación aritmética concreta, el servidor Python delega el cálculo exacto en una función auxiliar denominada \texttt{\_apply()}, la cual unifica y abstrae la gestión de errores de comunicación de la librería Thrift: 
+
+\newpage
+
+\begin{lstlisting}[language=Python, caption={Capa de abstracción RPC en Python para Backend de Rust}]
+def _apply(self, func, *args):
+    from thrift.Thrift import TApplicationException
+    try:
+        res = func(*args)
+        if math.isnan(res):
+            raise self._error("Division por cero o resultado invalido obtenido del backend")
+        return res
+    except TTransportException as e:
+        raise ParserError("Se perdio la conexion con el servidor backend matematico (Rust)")
+    except TApplicationException as e:
+        raise self._error(f"{e}")
+    except Exception as e:
+        raise self._error(f"Fallo RPC al servidor backend: {str(e)}")
+\end{lstlisting}
+
+El Frontend mantiene una conexión persistente hacia el nodo interior. Dicha conexión se cierra y se relanza dinámicamente en caso de detectar un fallo grave, lo que aporta resiliencia y auto-recuperación al servicio si el componente matemático Rust se detiene inesperadamente.
+
+\subsection{Servidor Backend (Rust)}
+
+Implementado en Rust mediante el manejador \texttt{CalculatorBackendSyncHandler}. Para lidiar con dominios de operaciones inválidos (como división entre cero o raíces imaginarias) el código devuelve excepciones de aplicación nativas de Thrift (\texttt{TApplicationException}). El servidor Python intercepta estas excepciones de cálculo y puede notificar con exactitud el origen del fallo al usuario convirtiendo dichas excepciones a cadena.
+
+\subsection{Manejo de excepciones}
+
+El tratamiento de errores sigue una cadena homogénea desde backend hasta cliente:
+
+\begin{enumerate}[label=\textbf{\arabic*.}]
+    \item \textbf{Validación en Rust (\texttt{main.rs}):} operaciones como \texttt{handle\_div}, \texttt{handle\_sqr\_root}, \texttt{handle\_log}, \texttt{handle\_area\_circle}, \texttt{handle\_area\_triangle} y \texttt{handle\_area\_square} comprueban dominio y, si falla, devuelven \texttt{Err(thrift::Error::Application(...))}.
+    \item \textbf{Captura en \texttt{Parser.\_apply()} (\texttt{server.py}):} el frontend distingue:
+    \begin{itemize}
+        \item \texttt{TTransportException}: caída o pérdida de conectividad con backend.
+        \item \texttt{TApplicationException}: error reportado por Rust (por ejemplo, división por cero o logaritmo fuera de dominio).
+        \item \texttt{Exception}: fallo RPC no tipado, convertido a \texttt{ParserError} legible para el usuario.
+    \end{itemize}
+    \item \textbf{Normalización en \texttt{CalculatorFrontendHandler.eval\_expr()}:} cualquier \texttt{ParserError} se traduce a \texttt{EvalResult(ok=False, error=...)} sin terminar el proceso servidor.
+    \item \textbf{Tolerancia a fallos de red:} si ocurre \texttt{TTransportException} en el frontend, se cierra la conexión al backend para forzar reconexión limpia en la siguiente petición.
+    \item \textbf{Presentación final en cliente:} \texttt{client.py} imprime \texttt{Resultado: ...} cuando \texttt{ok=True}, o \texttt{Error: ...} cuando \texttt{ok=False}; además reporta errores de conexión con el frontend.
+\end{enumerate}
+
+Con este diseño, los errores de sintaxis, de dominio matemático y de transporte quedan diferenciados y no provocan caídas abruptas de los procesos de servicio.
+
+% ---
+\section{Manual de Uso y Compilación}
+
+Debido a las dependencias de red de la arquitectura propuesta, es necesario levantar los procesos en orden desde el eslabón más profundo hasta la consola del cliente.
+
+\subsection{1. Arranque del Backend Matemático}
+
+En una terminal independiente dentro del subdirectorio correspondiente, activamos el ecosistema Rust, el cual ya compila transparentemente gracias a los descriptores \texttt{build.rs} internos:
+
+\begin{lstlisting}[language=bash]
+cd backend_server
+cargo run --release
+\end{lstlisting}
+
+\begin{center}
+\small \textit{Escuchando en el puerto TCP 9091.}
+\end{center}
+
+\subsection{2. Arranque del Servidor Intermediario (Frontend)}
+
+En otra terminal:
+
+\begin{lstlisting}[language=bash]
+cd gen-py
+python3 server.py
+\end{lstlisting}
+
+Es importante que esté instalado el módulo de Thrift para python, bien de manera global o dentro de un entorno virtual.
+
+\begin{center}
+\small \textit{Escuchando en el puerto TCP 9090 y vinculado permanentemente a Backend (9091).}
+\end{center}
+
+\subsection{3. Emisión de Expresiones e Invocación}
+
+Al fin, bajo el entorno virtual en una tercera terminal, el cliente empaqueta su expresión matemática:
+
+\begin{lstlisting}[language=bash]
+cd gen-py
+
+# Operacion algebra tradicional
+python client.py "10 + 2 * 3"
+# Resultado: 16.0
+
+# Invocacion del sistema calculador de areas geometrico
+python client.py "area_square(4) + area_triangle(10, 5)"
+# Resultado: 41.0
+
+# Recursion y enrutamiento jerarquico profundo
+python client.py "sqr_root(16) + area_circle(2)"
+# Resultado: 16.566370614359172
+\end{lstlisting}
+
+Para comprobar de forma explícita la prioridad de operaciones, se recomiendan también las siguientes expresiones:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}p{0.48\textwidth}p{0.46\textwidth}@{}}
+\toprule
+\textbf{Expresión} & \textbf{Prioridad destacada} \\
+\midrule
+\texttt{3 + 2 * (4 - 1)\string^2} & Paréntesis $\rightarrow$ Potencia $\rightarrow$ Multiplicación $\rightarrow$ Suma \\
+\texttt{sqr\_root(16 + 9) + log(100) * 2} & Funciones sobre subexpresiones $\rightarrow$ Multiplicación $\rightarrow$ Suma \\
+\texttt{area\_triangle(10, 5) + 3 * log(area\_circle(2))} & Funciones anidadas $\rightarrow$ Multiplicación $\rightarrow$ Suma \\
+\texttt{(2 + 3) * (4 + area\_square(2)) - 5} & Paréntesis independientes $\rightarrow$ Multiplicación $\rightarrow$ Resta \\
+\bottomrule
+\end{tabular}
+\caption{Ejemplos de expresiones complejas para validar precedencia y anidamiento.}
+\end{table}
+
+\subsection{Gestión de Errores}
+
+Desde el punto de vista del usuario, el sistema nunca termina abruptamente: cualquier fallo queda recogido en un mensaje \texttt{Error: ...} en la terminal del cliente, mientras los servidores permanecen activos para peticiones posteriores. Los errores se agrupan en tres categorías según su origen:
+
+\begin{description}
+    \item[Errores sintácticos.] Generados por el parser del Frontend cuando la expresión no está bien formada. El mensaje indica la posición exacta del fallo y muestra un puntero visual sobre la cadena original para facilitar la corrección:
+\begin{lstlisting}[language=bash]
+$ python client.py "2 + (3 * 4"
+Error: Falta ')' en la expresion en la posicion 10
+       2 + (3 * 4
+                 ^
+$ python client.py "2 @ 3"
+Error: Token o caracter inesperado '@' en la posicion 2
+       2 @ 3
+         ^
+\end{lstlisting}
+
+    \item[Errores de dominio matemático.] Originados cuando una operación recibe argumentos fuera de su dominio (división por cero, logaritmo de un valor no positivo, raíz cuadrada de un número negativo, o dimensiones negativas en figuras geométricas). El servidor Backend los detecta y el Frontend los presenta de forma legible:
+\begin{lstlisting}[language=bash]
+$ python client.py "10 / 0"
+Error: Division por cero o resultado invalido obtenido del backend
+
+$ python client.py "log(-5)"
+Error: Division por cero o resultado invalido obtenido del backend
+
+$ python client.py "area_circle(-3)"
+Error: El radio debe ser un valor positivo
+\end{lstlisting}
+
+    \item[Errores de conectividad.] Si el servidor Backend (Rust) no está disponible o cae mientras se procesa una expresión, el Frontend lo detecta e informa al cliente sin terminar su propio proceso. Al reiniciar el Backend, la siguiente petición se reconecta automáticamente:
+\begin{lstlisting}[language=bash]
+$ python client.py "2 + 2"
+Error: Se perdio la conexion con el servidor backend matematico (Rust)
+\end{lstlisting}
+\end{description}
+
+\end{document}

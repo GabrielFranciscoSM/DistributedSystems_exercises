@@ -1,0 +1,31 @@
+// Exclusión mutua - servidor centralizado
+
+locked = false
+owner = null
+cola = []
+
+do
+
+  [ recive request_enter(pid) ->
+      if locked
+        cola.append(pid)
+        enviar wait() a pid
+      else
+        locked = true
+        owner = pid
+        enviar grant() a pid
+    ]
+
+  [ recive release(pid) ->
+      if owner == pid then
+        if cola not empty then
+          owner = cola.pop(0)
+          enviar grant() a owner
+        else
+          locked = false
+          owner = null
+        fi
+      fi
+    ]
+
+od

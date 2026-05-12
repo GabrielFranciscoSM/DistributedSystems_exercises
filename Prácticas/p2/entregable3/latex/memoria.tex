@@ -1,0 +1,691 @@
+\documentclass[12pt,a4paper]{article}
+
+% --- Codificación y lengua ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+
+% --- Tipografía ---
+\usepackage{lmodern}
+
+% --- Márgenes ---
+\usepackage[left=2.5cm,right=2.5cm,top=3cm,bottom=3cm,headheight=14.5pt]{geometry}
+
+% --- Código fuente ---
+\usepackage{listings}
+\usepackage{xcolor}
+
+\definecolor{codegreen}{rgb}{0.2,0.6,0.3}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.97,0.97,0.97}
+
+\lstdefinestyle{cstyle}{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{codegreen}\itshape,
+    keywordstyle=\color{blue}\bfseries,
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=4,
+    frame=single,
+    framerule=0.5pt,
+    rulecolor=\color{gray!40},
+}
+\lstset{style=cstyle, language=C}
+
+% --- Gráficos y diagramas ---
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds}
+
+% --- Hipervínculos ---
+\usepackage[hidelinks]{hyperref}
+
+% --- Otros ---
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{amssymb}
+
+% --- Cabeceras ---
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{Diseño de Sistemas Distribuidos}
+\lhead{Práctica 2}
+\cfoot{\thepage}
+
+% ---
+\begin{document}
+
+% --- Portada ---
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    {\LARGE\bfseries Diseño de Sistemas Distribuidos\par}
+    \vspace{0.4cm}
+    {\large Práctica 2 \par}
+    \vspace{1.5cm}
+    \rule{\textwidth}{1pt}
+    \vspace{0.4cm}
+    {\Huge\bfseries Sun RPC \par}
+    {\large Calculadora de expresiones aritméticas distribuidas \par}
+    \vspace{0.4cm}
+    \rule{\textwidth}{1pt}
+    \vspace{2cm}
+    {\large Gabriel Sánchez Muñoz \par}
+    \vfill
+    {\large\today\par}
+\end{titlepage}
+
+% --- Índice ---
+\tableofcontents
+\newpage
+
+% ---
+\section{Introducción}
+
+En este entregable se implementa una calculadora capaz de desglosar una 
+expresión aritmética compleja en subexpresiones más simples y resolverlas
+individualmente. Para ello, se usan dos servicios, uno que extrae las operaciones
+de la expresión original respetando la prioridad de operaciones, y otro que 
+realiza las operaciones aritméticas.
+
+En resumen, el cliente envía expresiones aritméticas completas (por ejemplo,
+\texttt{3 + 2 * (4 - 1)}). El servidor intermediario parsea la expresión,
+resolviendo la precedencia de operadores, y por cada operación individual
+realiza una llamada RPC al servidor backend para que la calcule.
+
+% ---
+\section{Arquitectura del sistema}
+
+El sistema está compuesto por tres procesos que se comunican mediante RPC
+sobre UDP:
+
+\begin{enumerate}[label=\textbf{\arabic*.}]
+    \item \textbf{Cliente (\texttt{calculadora\_client}):} lee expresiones
+          por teclado y las envía al servidor intermediario mediante la
+          llamada remota \texttt{EVAL\_EXPR}.
+    \item \textbf{Servidor intermediario (\texttt{calculadora\_server}):}
+          recibe la cadena de texto, la parsea con un \emph{parser} de
+          descenso recursivo \cite{saturnmatt} y, para cada operación aritmética elemental,
+          llama al backend.
+    \item \textbf{Servidor backend (\texttt{calculadora\_backend\_server}):}
+            implementa procedimientos remotos para operaciones binarias
+            (\texttt{ADD}, \texttt{SUB}, \texttt{MUL}, \texttt{DIV}, \texttt{POW})
+            y funciones unarias (\texttt{SQRT}, \texttt{LOG}, \texttt{SIN},
+            \texttt{COS}, \texttt{TAN}).
+\end{enumerate}
+
+Para conseguir esta arquitectura se han tenido que seguir los siguientes pasos:
+
+\begin{itemize}
+    \item Definir las interfaces RPC en los ficheros \texttt{.x} correspondientes.
+    \item Implementar el cliente principal y los servidores, asegurando que el intermediario parsea correctamente las
+          expresiones y delega las operaciones al backend.
+    \item Para que el servidor básico <<conozca>> al backend es necesario incluir el .h del servidor complejo en este, y
+          enlazar ambos servidores con el mismo Makefile. Esto se ha hecho en \texttt{Makefile.calculadora}.
+\end{itemize}
+
+
+% ---
+\section{Interfaz RPC}
+
+\subsection{Interfaz del servidor intermediario (\texttt{calculadora.x})}
+
+\begin{lstlisting}[language=C, caption={Definición XDR de la calculadora principal}]
+struct eval_result {
+    int   ok;
+    float value;
+    string error<256>;
+};
+
+program CALC_PROG {
+    version CALC_VERS {
+        eval_result EVAL_EXPR(string) = 1;
+    } = 1;
+} = 0x20000020;
+\end{lstlisting}
+
+El procedimiento \texttt{EVAL\_EXPR} recibe una cadena (la expresión) y
+devuelve una estructura \texttt{eval\_result} con:
+\begin{itemize}
+    \item \texttt{ok}: indicador de éxito (1) o error (0).
+    \item \texttt{value}: resultado numérico de la expresión.
+    \item \texttt{error}: mensaje de error en caso de fallo.
+\end{itemize}
+
+\subsection{Interfaz del servidor backend (\texttt{calculadora\_backend.x})}
+
+\begin{lstlisting}[language=C, caption={Definición XDR del backend aritmético}]
+struct operands {
+    float op1;
+    float op2;
+};
+
+program CALC_BACKEND_PROG {
+    version CALC_BACKEND_VERS {
+        float ADD(operands) = 1;
+        float SUB(operands) = 2;
+        float MUL(operands) = 3;
+        float DIV(operands) = 4;
+        float POW(operands) = 5;
+        float SQRT(float)   = 6;
+        float LOG(float)    = 7;
+        float SIN(float)    = 8;
+        float COS(float)    = 9;
+        float TAN(float)    = 10;
+    } = 1;
+} = 0x20000021;
+\end{lstlisting}
+
+El backend expone operaciones binarias sobre dos operandos flotantes
+(suma, resta, multiplicación, división y potencia) y operaciones unarias
+sobre un único operando (raíz cuadrada, logaritmo neperiano y funciones
+trigonométricas). El identificador de programa (\texttt{0x20000021}) es
+distinto al del servidor intermediario para que ambos puedan coexistir en
+el mismo host.
+
+% ---
+\section{Implementación}
+
+\subsection{Cliente}
+
+El cliente implementado en \texttt{calculadora\_client.c} realiza un bucle
+interactivo:
+
+\begin{enumerate}[label=\arabic*.]
+    \item Crea la conexión con \texttt{clnt\_create()} sobre UDP.
+    \item Lee la expresión por \texttt{stdin}.
+    \item Llama a \texttt{eval\_expr\_1(input, clnt)}.
+    \item Imprime el resultado o el mensaje de error devuelto por el servidor.
+    \item Termina con \texttt{salir} o \texttt{exit}.
+\end{enumerate}
+
+\begin{lstlisting}[caption={Bucle principal del cliente (simplificado)}]
+while (1) {
+    printf("Escribe una expresion (o 'salir'): ");
+    if (fgets(input, sizeof(input), stdin) == NULL) break;
+    input[strcspn(input, "\n")] = '\0';
+    if (strcmp(input, "salir") == 0) break;
+
+    result_1 = eval_expr_1(input, clnt);
+    if (result_1->ok)
+        printf("Resultado: %.6f\n", result_1->value);
+    else
+        printf("Error: %s\n", result_1->error);
+}
+\end{lstlisting}
+
+\subsection{Servidor intermediario — parser de descenso recursivo}
+
+El corazón del entregable reside en \texttt{calculadora\_server.c}. Para
+parsear expresiones con precedencia correcta de operadores se emplea un
+\textbf{parser de descenso recursivo} con tres niveles\,\cite{saturnmatt}:
+
+\begin{figure}[H]
+\centering
+\caption{Árbol de llamadas recursivas del parser — expresión \texttt{3 + 2 * (4 - 1)} (resultado: \texttt{9.0}).}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    arr/.style={-{Latex[length=3mm]}, thick},
+    pbox/.style={draw, rounded corners=3pt, align=center,
+                 minimum width=3.2cm, minimum height=0.9cm,
+                 font=\small, fill=gray!12},
+    gbox/.style={pbox, fill=green!40!black, text=white},
+    rbox/.style={pbox, fill=violet!65!black, text=white},
+    bbox/.style={pbox, fill=blue!65!black, text=white},
+    dbox/.style={pbox, fill=gray!50, text=white},
+]
+%% ---- Level 0 ----
+\node[pbox] (A)    at (8.5,  0)    {\texttt{parse\_expression}\\[2pt]
+                                     {\small\texttt{'3 + 2 * (4 - 1)'}}};
+%% ---- Level 1 ----
+\node[pbox] (B)    at (1.5, -3)    {\texttt{parse\_term [lhs]}};
+\node[pbox] (D)    at (8.5, -3)    {loop: \texttt{op='+'}\\
+                                     \texttt{parse\_term [rhs]}};
+\node[rbox] (RPC3) at (17,  -3)    {\texttt{remote\_apply('+')}\\[2pt]
+                                     {\scriptsize 3.0, 6.0 $\to$ 9.0}\\[1pt]
+                                     {\scriptsize\texttt{add\_1()} via UDP}};
+%% ---- Level 2 ----
+\node[pbox] (C)    at (1.5, -6)    {\texttt{parse\_factor}};
+\node[pbox] (E)    at (6,   -6)    {\texttt{parse\_factor}};
+\node[pbox] (F)    at (10,  -6)    {loop: \texttt{op='*'}\\
+                                     \texttt{parse\_factor}};
+\node[rbox] (RPC2) at (14,  -6)    {\texttt{remote\_apply('*')}\\[2pt]
+                                     {\scriptsize 2.0, 3.0 $\to$ 6.0}\\[1pt]
+                                     {\scriptsize\texttt{mul\_1()} via UDP}};
+\node[bbox] (OUT)  at (18,  -6)    {$\checkmark$\ \texttt{result.value}\\[2pt]
+                                     $= 9.0$};
+%% ---- Level 3 ----
+\node[gbox] (N1)   at (1.5, -9)    {\texttt{strtof} $\to$ 3.0\ $\checkmark$};
+\node[gbox] (N2)   at (6,   -9)    {\texttt{strtof} $\to$ 2.0\ $\checkmark$};
+\node[pbox] (G)    at (10,  -9)    {\texttt{'('} detectado\\[1pt]
+                                     {\scriptsize\texttt{parse\_expression} rec.}\\[1pt]
+                                     {\scriptsize\texttt{'4 - 1'}}};
+\node[dbox] (CLOSE)at (14,  -9)    {\texttt{')'} consumido\ $\checkmark$\\[2pt]
+                                     $\to$ 3.0};
+%% ---- Level 4 ----
+\node[pbox] (H)    at (8,   -12.5) {\texttt{parse\_term [lhs]}};
+\node[pbox] (J)    at (12,  -12.5) {loop: \texttt{op='-'}\\
+                                     \texttt{parse\_term [rhs]}};
+%% ---- Level 5 ----
+\node[pbox] (I)    at (8,   -16)   {\texttt{parse\_factor}};
+\node[pbox] (K)    at (12,  -16)   {\texttt{parse\_factor}};
+\node[rbox] (RPC1) at (16,  -16)   {\texttt{remote\_apply('-')}\\[2pt]
+                                     {\scriptsize 4.0, 1.0 $\to$ 3.0}\\[1pt]
+                                     {\scriptsize\texttt{sub\_1()} via UDP}};
+%% ---- Level 6 ----
+\node[gbox] (N3)   at (8,   -19)   {\texttt{strtof} $\to$ 4.0\ $\checkmark$};
+\node[gbox] (N4)   at (12,  -19)   {\texttt{strtof} $\to$ 1.0\ $\checkmark$};
+
+%% ---- Arrows ----
+% From A
+\draw[arr] (A) -- (B);
+\draw[arr] (A) -- (D);
+\draw[arr] (A) -- (RPC3);
+% RPC3 -> OUT
+\draw[arr] (RPC3) -- (OUT);
+% From B
+\draw[arr] (B) -- (C);
+\draw[arr] (C) -- (N1);
+% From D
+\draw[arr] (D) -- (E);
+\draw[arr] (D) -- (F);
+\draw[arr] (D) -- (RPC2);
+\draw[arr] (E) -- (N2);
+% From F
+\draw[arr] (F) -- (G);
+\draw[arr] (F) -- (CLOSE);
+% From G
+\draw[arr] (G) -- (H);
+\draw[arr] (G) -- (J);
+% From H
+\draw[arr] (H) -- (I);
+\draw[arr] (I) -- (N3);
+% From J
+\draw[arr] (J) -- (K);
+\draw[arr] (J) -- (RPC1);
+\draw[arr] (K) -- (N4);
+\end{tikzpicture}}
+\end{figure}\centering
+\caption{Árbol de llamadas recursivas del parser — expresión \texttt{3 + 2 * (4 - 1)} (resultado: \texttt{9.0}).}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    arr/.style={-{Latex[length=3mm]}, thick},
+    pbox/.style={draw, rounded corners=3pt, align=center,
+                 minimum width=3.2cm, minimum height=0.9cm,
+                 font=\small, fill=gray!12},
+    gbox/.style={pbox, fill=green!40!black, text=white},
+    rbox/.style={pbox, fill=violet!65!black, text=white},
+    bbox/.style={pbox, fill=blue!65!black, text=white},
+    dbox/.style={pbox, fill=gray!50, text=white},
+]
+%% ---- Level 0 ----
+\node[pbox] (A)    at (8.5,  0)    {\texttt{parse\_expression}\\[2pt]
+                                     {\small\texttt{'3 + 2 * (4 - 1)'}}};
+%% ---- Level 1 ----
+\node[pbox] (B)    at (1.5, -3)    {\texttt{parse\_term [lhs]}};
+\node[pbox] (D)    at (8.5, -3)    {loop: \texttt{op='+'}\\
+                                     \texttt{parse\_term [rhs]}};
+\node[rbox] (RPC3) at (17,  -3)    {\texttt{remote\_apply('+')}\\[2pt]
+                                     {\scriptsize 3.0, 6.0 $\to$ 9.0}\\[1pt]
+                                     {\scriptsize\texttt{add\_1()} via UDP}};
+%% ---- Level 2 ----
+\node[pbox] (C)    at (1.5, -6)    {\texttt{parse\_factor}};
+\node[pbox] (E)    at (6,   -6)    {\texttt{parse\_factor}};
+\node[pbox] (F)    at (10,  -6)    {loop: \texttt{op='*'}\\
+                                     \texttt{parse\_factor}};
+\node[rbox] (RPC2) at (14,  -6)    {\texttt{remote\_apply('*')}\\[2pt]
+                                     {\scriptsize 2.0, 3.0 $\to$ 6.0}\\[1pt]
+                                     {\scriptsize\texttt{mul\_1()} via UDP}};
+\node[bbox] (OUT)  at (18,  -6)    {$\checkmark$\ \texttt{result.value}\\[2pt]
+                                     $= 9.0$};
+%% ---- Level 3 ----
+\node[gbox] (N1)   at (1.5, -9)    {\texttt{strtof} $\to$ 3.0\ $\checkmark$};
+\node[gbox] (N2)   at (6,   -9)    {\texttt{strtof} $\to$ 2.0\ $\checkmark$};
+\node[pbox] (G)    at (10,  -9)    {\texttt{'('} detectado\\[1pt]
+                                     {\scriptsize\texttt{parse\_expression} rec.}\\[1pt]
+                                     {\scriptsize\texttt{'4 - 1'}}};
+\node[dbox] (CLOSE)at (14,  -9)    {\texttt{')'} consumido\ $\checkmark$\\[2pt]
+                                     $\to$ 3.0};
+%% ---- Level 4 ----
+\node[pbox] (H)    at (8,   -12.5) {\texttt{parse\_term [lhs]}};
+\node[pbox] (J)    at (12,  -12.5) {loop: \texttt{op='-'}\\
+                                     \texttt{parse\_term [rhs]}};
+%% ---- Level 5 ----
+\node[pbox] (I)    at (8,   -16)   {\texttt{parse\_factor}};
+\node[pbox] (K)    at (12,  -16)   {\texttt{parse\_factor}};
+\node[rbox] (RPC1) at (16,  -16)   {\texttt{remote\_apply('-')}\\[2pt]
+                                     {\scriptsize 4.0, 1.0 $\to$ 3.0}\\[1pt]
+                                     {\scriptsize\texttt{sub\_1()} via UDP}};
+%% ---- Level 6 ----
+\node[gbox] (N3)   at (8,   -19)   {\texttt{strtof} $\to$ 4.0\ $\checkmark$};
+\node[gbox] (N4)   at (12,  -19)   {\texttt{strtof} $\to$ 1.0\ $\checkmark$};
+
+%% ---- Arrows ----
+% From A
+\draw[arr] (A) -- (B);
+\draw[arr] (A) -- (D);
+\draw[arr] (A) -- (RPC3);
+% RPC3 -> OUT
+\draw[arr] (RPC3) -- (OUT);
+% From B
+\draw[arr] (B) -- (C);
+\draw[arr] (C) -- (N1);
+% From D
+\draw[arr] (D) -- (E);
+\draw[arr] (D) -- (F);
+\draw[arr] (D) -- (RPC2);
+\draw[arr] (E) -- (N2);
+% From F
+\draw[arr] (F) -- (G);
+\draw[arr] (F) -- (CLOSE);
+% From G
+\draw[arr] (G) -- (H);
+\draw[arr] (G) -- (J);
+% From H
+\draw[arr] (H) -- (I);
+\draw[arr] (I) -- (N3);
+% From J
+\draw[arr] (J) -- (K);
+\draw[arr] (J) -- (RPC1);
+\draw[arr] (K) -- (N4);
+\end{tikzpicture}}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Función} & \textbf{Operadores que gestiona} & \textbf{Precedencia} \\
+\midrule
+\texttt{parse\_expression} & \texttt{+} y \texttt{-}                   & Baja \\
+\texttt{parse\_term}       & \texttt{*} y \texttt{/}                   & Media \\
+\texttt{parse\_pow}        & \texttt{\string^}                         & Media-alta \\
+\texttt{parse\_factor}     & números, paréntesis y funciones unarias (\texttt{s,l,n,c,t}) & Alta \\
+\bottomrule
+\end{tabular}
+\caption{Jerarquía del parser de descenso recursivo.}
+\end{table}
+
+Cada vez que se resuelve una operación binaria, el servidor llama a
+\texttt{remote\_apply()}, que delega el cálculo en el backend mediante RPC:
+
+\begin{lstlisting}[caption={Delegación al backend en \texttt{remote\_apply()}}]
+static int remote_apply(parser_ctx *ctx, char op,
+                        float lhs, float rhs, float *out)
+{
+    operands args = { .op1 = lhs, .op2 = rhs };
+    float *result = NULL;
+
+    switch (op) {
+        case '+': result = add_1(args, ctx->backend); break;
+        case '-': result = sub_1(args, ctx->backend); break;
+        case '*': result = mul_1(args, ctx->backend); break;
+        case '/': result = div_1(args, ctx->backend); break;
+        case '^': result = pow_1(args, ctx->backend); break;
+        case 's': result = sqrt_1(rhs, ctx->backend); break;
+        case 'l': result = log_1(rhs, ctx->backend); break;
+        case 'n': result = sin_1(rhs, ctx->backend); break;
+        case 'c': result = cos_1(rhs, ctx->backend); break;
+        case 't': result = tan_1(rhs, ctx->backend); break;
+    }
+
+    if (result == NULL)   return 0;   /* fallo RPC */
+    if (isnan(*result))   return 0;   /* dominio invalido/division por cero */
+    *out = *result;
+    return 1;
+}
+\end{lstlisting}
+
+El servidor abre una conexión con el backend al inicio de cada llamada
+\texttt{eval\_expr\_1\_svc()} y la destruye al finalizar con
+\texttt{clnt\_destroy()}, lo que evita mantener conexiones persistentes.
+
+\subsection{Servidor backend}
+
+El backend (\texttt{calculadora\_backend\_server.c}) implementa cinco
+operaciones binarias (\texttt{+,-,*,/,\string^}) y cinco funciones unarias.
+En las operaciones con dominio restringido se devuelve \texttt{NAN} en
+lugar de provocar un error fatal (por ejemplo, división por cero,
+\texttt{sqrt(x)} con \texttt{x<0} o \texttt{log(x)} con \texttt{x<=0}):
+
+\begin{lstlisting}[caption={División con manejo de división por cero}]
+float *
+div_1_svc(operands arg1, struct svc_req *rqstp)
+{
+    static float result;
+    (void)rqstp;
+
+    if (arg1.op2 == 0.0f)
+        result = NAN;
+    else
+        result = arg1.op1 / arg1.op2;
+
+    return &result;
+}
+\end{lstlisting}
+
+El servidor intermediario detecta \texttt{NAN} con \texttt{isnan()} y
+devuelve un mensaje de error significativo al cliente.
+
+% ---
+\section{Compilación y ejecución}
+
+\subsection{Compilación}
+
+El proyecto dispone de dos Makefiles independientes:
+
+\begin{lstlisting}[language=bash, caption={Compilación del sistema completo}]
+# Servidor intermediario + cliente principal
+make -f Makefile.calculadora
+
+# Servidor backend
+make -f Makefile.calculadora_backend
+\end{lstlisting}
+
+Internamente, \texttt{rpcgen} genera automáticamente los stubs de cliente
+(\texttt{*\_clnt.c}), los stubs de servidor (\texttt{*\_svc.c}) y las
+rutinas XDR (\texttt{*\_xdr.c}) a partir de los ficheros \texttt{.x}.
+
+\subsection{Ejecución}
+
+En tres terminales distintos (o máquinas distintas):
+
+\begin{lstlisting}[language=bash, caption={Arranque del sistema}]
+# Terminal 1 -- backend (escucha operaciones elementales)
+./calculadora_backend_server
+
+# Terminal 2 -- servidor intermediario (parsea y delega al backend)
+./calculadora_server
+
+# Terminal 3 -- cliente (introduce expresiones)
+./calculadora_client localhost
+\end{lstlisting}
+
+\textbf{Nota:} en la implementación actual el servidor intermediario
+conecta siempre con el backend en \texttt{127.0.0.1}. Para un despliegue
+en máquinas distintas habría que hacer configurable esa dirección.
+
+% ---
+\section{Manual de uso}
+
+\subsection{Compilación}
+
+Desde el directorio del entregable, ejecutar:
+
+\begin{lstlisting}[language=bash]
+# 1. Compilar el servidor backend y su cliente de prueba
+make -f Makefile.calculadora_backend
+
+# 2. Compilar el servidor intermediario y el cliente principal
+make -f Makefile.calculadora
+\end{lstlisting}
+
+Esto genera cuatro ejecutables:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Ejecutable}            & \textbf{Descripción} \\
+\midrule
+\texttt{calculadora\_backend\_server} & Servidor que realiza las operaciones aritméticas elementales \\
+\texttt{calculadora\_backend\_client} & Cliente de prueba del backend (generado por rpcgen) \\
+\texttt{calculadora\_server}          & Servidor intermediario con el parser de expresiones \\
+\texttt{calculadora\_client}          & Cliente interactivo para el usuario \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Arranque del sistema}
+
+Abrir \textbf{tres terminales} y ejecutar en orden:
+
+\begin{lstlisting}[language=bash]
+# Terminal 1: arrancar el servidor backend
+./calculadora_backend_server
+
+# Terminal 2: arrancar el servidor intermediario
+./calculadora_server
+
+# Terminal 3: conectar el cliente (localhost o IP del servidor)
+./calculadora_client localhost
+\end{lstlisting}
+
+\begin{center}
+\small
+\textit{Los servidores no muestran salida en condiciones normales.
+El cliente abre un prompt interactivo.}
+\end{center}
+
+\subsection{Uso del cliente}
+
+Una vez arrancado, el cliente muestra el prompt:
+
+\begin{lstlisting}
+=== Calculadora RPC (expresiones) ===
+Escribe una expresion (o 'salir'):
+\end{lstlisting}
+
+Se puede introducir cualquier expresión aritmética con operadores
+\texttt{+,-,*,/,\string^}, paréntesis anidados y funciones unarias con
+notación abreviada:
+
+\begin{itemize}
+    \item \texttt{s(...)} para \texttt{sqrt}
+    \item \texttt{l(...)} para \texttt{log}
+    \item \texttt{n(...)} para \texttt{sin}
+    \item \texttt{c(...)} para \texttt{cos}
+    \item \texttt{t(...)} para \texttt{tan}
+\end{itemize}
+
+\begin{lstlisting}
+Escribe una expresion (o 'salir'): 3 + 2 * (4 - 1)
+Resultado: 9.000000
+
+Escribe una expresion (o 'salir'): (10 + 2) / 4 - 1
+Resultado: 2.000000
+
+Escribe una expresion (o 'salir'): -5 * (2 + 3)
+Resultado: -25.000000
+
+Escribe una expresion (o 'salir'): 2 ^ 3 + s(9)
+Resultado: 11.000000
+
+Escribe una expresion (o 'salir'): l(1) + c(0)
+Resultado: 1.000000
+\end{lstlisting}
+
+Para salir, escribir \texttt{salir} o \texttt{exit}, o pulsar \texttt{Ctrl+C}.
+
+\subsection{Ejemplos de expresiones}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lrl@{}}
+\toprule
+\textbf{Expresión}        & \textbf{Resultado} & \textbf{Notas} \\
+\midrule
+\texttt{3 + 2 * (4 - 1)} & \texttt{9.0}       & Precedencia con paréntesis \\
+\texttt{10 / 2 + 1}      & \texttt{6.0}       & División entera de flotantes \\
+\texttt{-3 + 1}          & \texttt{-2.0}      & Unario negativo \\
+\texttt{(1 + 2) * (3 + 4)} & \texttt{21.0}    & Paréntesis múltiples \\
+\texttt{2 \string^ 3}   & \texttt{8.0}       & Potencia delegada al backend \\
+\texttt{s(16) + l(1)}    & \texttt{4.0}       & Funciones unarias combinadas \\
+\texttt{1 / 0}           & Error              & División por cero \\
+\texttt{s(-1)}           & Error              & Dominio inválido para raíz \\
+\texttt{l(0)}            & Error              & Dominio inválido para logaritmo \\
+\texttt{2 + * 3}         & Error              & Expresión inválida \\
+\bottomrule
+\end{tabular}
+\caption{Ejemplos de expresiones y resultados esperados.}
+\end{table}
+
+\subsection{Mensajes de error}
+
+El sistema puede devolver los siguientes mensajes de error visibles para el
+\textbf{cliente}:
+
+\begin{description}
+    \item[\texttt{Error: Expresion invalida}] Error genérico de parsing: la
+          expresión no pudo ser evaluada. Cubre casos como paréntesis sin
+          cerrar, operadores consecutivos, tokens no reconocidos, números
+          fuera de rango, divisiones por cero o backend inalcanzable (ya que
+          al usar UDP la conexión se crea con éxito, pero las llamadas RPC
+          fallan).
+    \item[\texttt{Error: Token inesperado: '<c>'}] Hay caracteres
+          sobrantes tras evaluar la expresión (por ejemplo,
+          \texttt{3 + 2 abc}).
+    \item[\texttt{call failed}] La llamada RPC al servidor intermediario
+          falló. Verificar que ambos servidores están en ejecución y que
+          \texttt{rpcbind} está activo.
+\end{description}
+
+Además, el servidor intermediario registra mensajes más específicos en su
+salida de error estándar (\texttt{stderr}), útiles para depuración:
+
+\begin{description}
+    \item[\texttt{Error: Division por cero}] El denominador es \texttt{0}
+            (el backend devolvió \texttt{NAN}). Actualmente este mensaje también
+            se usa para otros errores de dominio matemático detectados en el
+            backend (por ejemplo \texttt{s(-1)} o \texttt{l(0)}).
+    \item[\texttt{Error: Falta ')' en la expresion}] Falta un paréntesis de
+          cierre.
+    \item[\texttt{Error: Se esperaba un numero o parentesis}] Token no
+          reconocido en una posición donde se esperaba un factor.
+    \item[\texttt{Error: Operadores consecutivos}] Dos operadores aparecen
+          seguidos sin operando intermedio (por ejemplo, \texttt{2 + * 3}).
+    \item[\texttt{Error: Numero fuera de rango}] El número excede el rango
+          representable por \texttt{float}.
+    \item[\texttt{Error: Fallo RPC al servidor backend}] La llamada RPC al
+          backend devolvió \texttt{NULL}. El servidor backend puede no estar
+          en ejecución o no ser alcanzable.
+\end{description}
+
+\begin{thebibliography}{9}
+
+\bibitem{saturnmatt}
+S.\ Matt,
+\textit{SimpleArithmeticParser}.
+GitHub, 2024.
+\newline
+\url{https://github.com/SaturnMatt/SimpleArithmeticParser}
+
+\end{thebibliography}
+
+\end{document}
